@@ -159,7 +159,7 @@ button.secondary{background:#1b2430;border:1px solid #ff741777;color:#ffb27a;mar
 #menu.exact-menu .rush-dialog{position:fixed;z-index:20}
 @media (prefers-reduced-motion:reduce){#menu.exact-menu *{transition:none!important}}
 </style>
-<script src="https://telegram.org/js/telegram-web-app.js" async></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body><div id="game">
 <div id="hud">
@@ -223,7 +223,7 @@ const plural=(n,f)=>{n=Math.abs(Math.floor(n));const a=n%100,b=n%10;return f[a>1
 const zoneOf=d=>Math.floor(d/ZONE_LEN)%3,loopOf=d=>Math.floor(d/(ZONE_LEN*3));
 const $=id=>document.getElementById(id),root=$('game');
 const sessionStorageFallback=new Map();
-const gameStorage={
+const rawGameStorage={
  getItem(key){
   try { return sessionStorageFallback.get(key) ?? localStorage.getItem(key); }
   catch { return sessionStorageFallback.get(key) ?? null; }
@@ -233,6 +233,20 @@ const gameStorage={
   catch { sessionStorageFallback.set(key,String(value)); }
  }
 };
+const telegramAccount=(()=>{const w=window.Telegram?.WebApp,id=w?.initDataUnsafe?.user?.id;return w?.initData&&Number.isSafeInteger(id)&&id>0?String(id):''})();
+const scopedProgressKeys=['arni_best_score','arni_menu_profile','arni3_best','arni_best_coins','arni_best_stars'];
+const scopedKey=key=>telegramAccount&&scopedProgressKeys.includes(key)?'arni_tg_'+telegramAccount+'_'+key:key;
+if(telegramAccount){
+ const owner=rawGameStorage.getItem('arni_legacy_progress_owner');
+ if(!owner||owner===telegramAccount){
+  rawGameStorage.setItem('arni_legacy_progress_owner',telegramAccount);
+  for(const key of scopedProgressKeys){
+   const value=rawGameStorage.getItem(key);
+   if(value!==null&&rawGameStorage.getItem(scopedKey(key))===null)rawGameStorage.setItem(scopedKey(key),value);
+  }
+ }
+}
+const gameStorage={getItem:key=>rawGameStorage.getItem(scopedKey(key)),setItem:(key,value)=>rawGameStorage.setItem(scopedKey(key),value)};
 const scene=new THREE.Scene();scene.fog=new THREE.Fog(0xdba47b,65,150);
 // ===== Неоновый вечерний город =====
 function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
@@ -1339,11 +1353,11 @@ function saveRunRecord(){
  const sc=Math.floor(score+coins*10);
  const saved=Number(gameStorage.getItem('arni_best_score'))||0;
  const next=Math.max(bestScore,saved,sc);
- if(next>saved)gameStorage.setItem('arni_best_score',next);
+ if(next>saved){gameStorage.setItem('arni_best_score',next);noteCloudRecord(next);}
  if(next>bestScore){bestScore=next;$('best').textContent=bestScore.toLocaleString('ru-RU');}
 }
 function start(){runStartBest=Math.max(bestScore,Number(gameStorage.getItem('arni_best_score'))||0);bestScore=runStartBest;lastProgressSave=0;use3DThisRun=!!rider3D;$('pop').classList.remove('go');$('guide').style.display='none';sfx('start');clearObjects();currentZone=0;zoneToastTimer=0;$('zoneToast').classList.remove('show');setZoneLook(0);lane=1;dist=0;coins=0;lead=20;jump=0;slide=0;spawn=.6;speed=19;shake=0;runTime=0;nearMisses=0;lastZone=0;stamina=100;cans=0;nextCanAt=190;tired=0;tiredLose=false;$('stam').classList.remove('low');score=0;mult=1;cleanRun=0;newRecord=false;$('mult').textContent='x1';if(MODE==='endless'){buildRoadside();setZoneLook(0)}hits=0;tutStep=0;coinsSpawned=0;nearFinishShown=false;finT=0;celebrated=false;hideHint();gate.visible=false;shield.material.opacity=0;{const runs=+(gameStorage.getItem('arni_runs')||0);showHints=runs===0;gameStorage.setItem('arni_runs',runs+1)}$('share').style.display='none';player.rotation.set(0,0,0);kneeL.rotation.set(0,0,0);kneeR.rotation.set(0,0,0);robot.userData.robotLegs.forEach(l=>l.rotation.x=0);armL.rotation.set(0,0,-.12);armR.rotation.set(0,0,.12);elbowL.rotation.set(0,0,0);elbowR.rotation.set(0,0,0);head.rotation.set(0,0,0);robot.position.set(0,1.9,robotZ(20));robot.rotation.set(0,Math.PI,0);$('danger').style.opacity='0';$('countdown').classList.remove('show');$('retry').textContent='ИГРАТЬ СНОВА';$('retry').onclick=start;gameState='run';$('menu').style.display='none';$('result').style.display='none';$('hud').style.display='block';$('pause').style.display='grid';$('sound').style.display='grid';$('dist').textContent='0';$('coins').textContent='0';robot.userData.updateLead(lead)}
-function finish(win){if(gameState!=='run'&&gameState!=='finishing')return;hideHint();sfx(win?'win':'lose');gameState='end';saveRunRecord();refreshMenu();$('backToMenu').hidden=false;if(win){/* как на эталоне: кулак левой руки вверх, правый кулак у груди */armR.rotation.set(0,0,2.05);elbowR.rotation.set(0,0,1.25);armL.rotation.set(-.55,0,.05);elbowL.rotation.set(-1.95,0,0);kneeL.rotation.x=kneeR.rotation.x=0;legL.rotation.x=legR.rotation.x=0;player.rotation.set(0,0,0);}else{player.rotation.set(0,player.position.x>1?-.6:.6,player.position.x>1?-.18:.18);head.rotation.x=.35;armL.rotation.x=.35;armR.rotation.x=.35;elbowL.rotation.x=elbowR.rotation.x=-.25;kneeL.rotation.x=kneeR.rotation.x=.1;legL.rotation.x=legR.rotation.x=0;const side=player.position.x>1?-1:1;robot.position.set(player.position.x+side*1.55,0,player.position.z+.35);robot.rotation.set(0,-side*Math.PI*.5+side*.35,0);robot.position.y=1.55;robot.userData.body.rotation.set(.12,0,0);robot.userData.robotArms.forEach(a=>a.rotation.x=-1.3);}haptic(win?'win':'lose');$('danger').style.opacity='0';let d=Math.min(FIN,Math.floor(dist));if(d>best){best=d;gameStorage.setItem('arni3_best',best)}
+function finish(win){if(gameState!=='run'&&gameState!=='finishing')return;hideHint();sfx(win?'win':'lose');gameState='end';saveRunRecord();queueCloudSync(false);refreshMenu();$('backToMenu').hidden=false;if(win){/* как на эталоне: кулак левой руки вверх, правый кулак у груди */armR.rotation.set(0,0,2.05);elbowR.rotation.set(0,0,1.25);armL.rotation.set(-.55,0,.05);elbowL.rotation.set(-1.95,0,0);kneeL.rotation.x=kneeR.rotation.x=0;legL.rotation.x=legR.rotation.x=0;player.rotation.set(0,0,0);}else{player.rotation.set(0,player.position.x>1?-.6:.6,player.position.x>1?-.18:.18);head.rotation.x=.35;armL.rotation.x=.35;armR.rotation.x=.35;elbowL.rotation.x=elbowR.rotation.x=-.25;kneeL.rotation.x=kneeR.rotation.x=.1;legL.rotation.x=legR.rotation.x=0;const side=player.position.x>1?-1:1;robot.position.set(player.position.x+side*1.55,0,player.position.z+.35);robot.rotation.set(0,-side*Math.PI*.5+side*.35,0);robot.position.y=1.55;robot.userData.body.rotation.set(.12,0,0);robot.userData.robotArms.forEach(a=>a.rotation.x=-1.3);}haptic(win?'win':'lose');$('danger').style.opacity='0';let d=Math.min(FIN,Math.floor(dist));if(d>best){best=d;gameStorage.setItem('arni3_best',best)}
  const stars=win?1+(coins>=Math.ceil(coinsSpawned*.5)?1:0)+(hits===0?1:0):0;
  const bestCoins=Math.max(coins,+(gameStorage.getItem('arni_best_coins')||0));gameStorage.setItem('arni_best_coins',bestCoins);
  if(win)gameStorage.setItem('arni_best_stars',Math.max(stars,+(gameStorage.getItem('arni_best_stars')||0)));
@@ -1398,6 +1412,116 @@ function readMenuProfile(){
  catch{return {coins:0,lastBonus:''}}
 }
 const calendarDay=()=>new Date().toLocaleDateString('sv-SE');
+// Telegram CloudStorage: independent device contributions, monotonic records and daily bonus deduplication.
+const CLOUD_PREFIX='arni_progress_v1_';
+const nonnegative=n=>Number.isSafeInteger(Number(n))&&Number(n)>=0?Number(n):0;
+const validDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)?d:'';
+function cleanShard(p){
+ const months={};
+ if(p?.months&&typeof p.months==='object')for(const [m,b] of Object.entries(p.months))if(/^\d{4}-\d{2}$/.test(m)&&Number.isSafeInteger(b)&&b>=0&&b<=2147483647)months[m]=b;
+ return {base:nonnegative(p?.base),earned:nonnegative(p?.earned),best:nonnegative(p?.best),legacyDay:validDay(p?.legacyDay),months};
+}
+function mergeShard(a,b){
+ a=cleanShard(a);b=cleanShard(b);
+ const months={...a.months};
+ for(const [m,v] of Object.entries(b.months))months[m]=(months[m]||0)|v;
+ return {base:Math.max(a.base,b.base),earned:Math.max(a.earned,b.earned),best:Math.max(a.best,b.best),legacyDay:a.legacyDay>b.legacyDay?a.legacyDay:b.legacyDay,months};
+}
+function totalProgress(shards){
+ let base=0,earned=0,record=0,legacyDay='',lastBonus='';const months={};
+ for(const p of Object.values(shards)){
+  base=Math.max(base,p.base);earned+=p.earned;record=Math.max(record,p.best);
+  if(p.legacyDay>legacyDay)legacyDay=p.legacyDay;
+  for(const [m,b] of Object.entries(p.months))months[m]=(months[m]||0)|b;
+ }
+ lastBonus=legacyDay;let bonuses=0;
+ for(const [m,b] of Object.entries(months))for(let day=1;day<=31;day++)if(b&(1<<(day-1))){
+  const date=m+'-'+String(day).padStart(2,'0');
+  if(date!==legacyDay)bonuses++;
+  if(date>lastBonus)lastBonus=date;
+ }
+ return {coins:base+earned+50*bonuses,best:record,lastBonus};
+}
+const cloudStore=(()=>{try{const w=tgApp();return telegramAccount&&w?.isVersionAtLeast?.('6.9')&&w.CloudStorage?w.CloudStorage:null}catch{return null}})();
+const cloudLocalKey='arni_cloud_cache_v1_'+telegramAccount;
+let cloudState=null,cloudBusy=false,cloudPending=false,cloudPullPending=false,cloudTimer=null,cloudReady=false,cloudUploaded='';
+function persistCloudCache(){if(cloudState)rawGameStorage.setItem(cloudLocalKey,JSON.stringify(cloudState))}
+function initCloudCache(){
+ if(!telegramAccount)return;
+ let cached=null;try{cached=JSON.parse(rawGameStorage.getItem(cloudLocalKey))}catch{}
+ if(cached&&typeof cached.id==='string'&&/^arni_progress_v1_[a-z0-9]+$/.test(cached.id)){
+  const shards={};
+  for(const [k,v] of Object.entries(cached.shards||{}))if(k.startsWith(CLOUD_PREFIX))shards[k]=cleanShard(v);
+  shards[cached.id]=cleanShard(shards[cached.id]);
+  cloudState={id:cached.id,shards};
+ }else{
+  const id=CLOUD_PREFIX+(window.crypto?.randomUUID?.().replace(/-/g,'')||Date.now().toString(36)+Math.random().toString(36).slice(2));
+  const p=readMenuProfile();
+  cloudState={id,shards:{[id]:cleanShard({base:p.coins,best:bestScore,legacyDay:p.lastBonus})}};
+ }
+ persistCloudCache();applyCloudTotals();
+}
+function applyCloudTotals(){
+ if(!cloudState)return;
+ const t=totalProgress(cloudState.shards),p=readMenuProfile();
+ if(t.best>bestScore){bestScore=t.best;gameStorage.setItem('arni_best_score',bestScore);if(MODE==='endless')$('best').textContent=bestScore.toLocaleString('ru-RU');if((gameState==='run'||gameState==='paused'||gameState==='countdown')&&t.best>cloudState.shards[cloudState.id].best)runStartBest=Math.max(runStartBest,t.best);}
+ if(p.coins!==t.coins||p.lastBonus!==t.lastBonus)gameStorage.setItem(profileKey,JSON.stringify({coins:t.coins,lastBonus:t.lastBonus}));
+ refreshMenu();
+}
+function cloudCall(method,...args){
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(new Error('CloudStorage timeout')),8000);
+  try{cloudStore[method](...args,(err,value)=>{clearTimeout(timer);if(err)reject(new Error(String(err)));else resolve(value)})}
+  catch(e){clearTimeout(timer);reject(e)}
+ });
+}
+async function syncCloud(pull){
+ if(!cloudStore||!cloudState)return;
+ if(cloudBusy){cloudPending=true;cloudPullPending=cloudPullPending||pull;return}
+ cloudBusy=true;
+ try{
+  if(pull||!cloudReady){
+   const keys=(await cloudCall('getKeys')).filter(k=>k.startsWith(CLOUD_PREFIX));
+   for(let i=0;i<keys.length;i+=50){
+    const values=await cloudCall('getItems',keys.slice(i,i+50));
+    for(const [k,v] of Object.entries(values||{}))if(k.startsWith(CLOUD_PREFIX)&&v){
+     try{cloudState.shards[k]=mergeShard(cloudState.shards[k],JSON.parse(v))}catch{}
+    }
+   }
+   cloudReady=true;persistCloudCache();applyCloudTotals();
+  }
+  const value=JSON.stringify(cloudState.shards[cloudState.id]);
+  if(value!==cloudUploaded){
+   if(value.length>4096)throw new Error('CloudStorage shard limit');
+   if(await cloudCall('setItem',cloudState.id,value)!==true)throw new Error('CloudStorage save not confirmed');
+   cloudUploaded=value;
+  }
+ }catch(e){console.warn('ARNI cloud sync:',e)}
+ finally{cloudBusy=false;if(cloudPending){const next=cloudPullPending;cloudPending=false;cloudPullPending=false;queueCloudSync(next)}}
+}
+function queueCloudSync(pull=false){
+ if(!cloudStore||!cloudState)return;
+ cloudPullPending=cloudPullPending||pull;
+ if(cloudTimer!==null)return;
+ cloudTimer=setTimeout(()=>{cloudTimer=null;const next=cloudPullPending;cloudPullPending=false;syncCloud(next)},0);
+}
+function noteCloudRecord(record){
+ if(!cloudState)return;
+ const shard=cloudState.shards[cloudState.id];
+ if(record>shard.best){shard.best=record;persistCloudCache()}
+}
+function addCloudCoins(amount,lastBonus,previousBonus){
+ if(!cloudState)return false;
+ const shard=cloudState.shards[cloudState.id];
+ if(lastBonus&&lastBonus!==previousBonus){
+  if(totalProgress(cloudState.shards).lastBonus===lastBonus)return true;
+  const m=lastBonus.slice(0,7),day=Number(lastBonus.slice(8));
+  if(!validDay(lastBonus)||day<1||day>31)return true;
+  shard.months[m]=(shard.months[m]||0)|(1<<(day-1));
+ }else shard.earned+=nonnegative(amount);
+ persistCloudCache();applyCloudTotals();queueCloudSync(false);return true;
+}
+
 function refreshMenu(){
  const profile=readMenuProfile();
  $('menuBest').textContent=bestScore.toLocaleString('ru-RU');
@@ -1407,6 +1531,7 @@ function refreshMenu(){
 }
 function awardMenuCoins(amount,lastBonus=readMenuProfile().lastBonus){
  const profile=readMenuProfile();
+ if(addCloudCoins(amount,lastBonus,profile.lastBonus))return;
  gameStorage.setItem(profileKey,JSON.stringify({coins:profile.coins+amount,lastBonus}));
  refreshMenu();
 }
@@ -1419,7 +1544,7 @@ function openMenuPage(page){
  const pages={
   shop:'<p>Монеты: <strong>'+readMenuProfile().coins.toLocaleString('ru-RU')+'</strong></p><p>Товары пока недоступны. Пополняй баланс монетами из забегов и ежедневным бонусом.</p>',
   settings:'<button id="menuSound" type="button"></button><button id="guideBtn" type="button" class="secondary">Как играть</button>',
-  ranking:'<p>Личный рекорд на этом устройстве</p><p class="bigscore">'+bestScore.toLocaleString('ru-RU')+'</p>',
+  ranking:'<p>'+(cloudStore?'Личный рекорд в Telegram':'Личный рекорд на этом устройстве')+'</p><p class="bigscore">'+bestScore.toLocaleString('ru-RU')+'</p>',
   achievements:'<ul><li>1 000 очков — '+(bestScore>=1000?'получено':bestScore+' / 1 000')+'</li><li>25 монет за забег — '+(bestCoins>=25?'получено':bestCoins+' / 25')+'</li></ul>',
   daily:claimed?'<p>Сегодняшний бонус уже получен. Следующий будет доступен завтра.</p>':'<p>Забери 50 монет за сегодня.</p><button id="claimDaily" type="button">ЗАБРАТЬ 50</button>'
  };
@@ -1443,14 +1568,19 @@ $('backToMenu').onclick=()=>{
  if(gameState!=='end')return;
  gameState='menu';$('result').style.display='none';$('menu').style.display='block';refreshMenu();
 };
-refreshMenu();
+initCloudCache();refreshMenu();queueCloudSync(true);
+if(cloudStore){
+ setInterval(()=>queueCloudSync(false),3000);
+ setInterval(()=>{if(!document.hidden)queueCloudSync(true)},12000);
+ try{tgApp()?.onEvent('activated',()=>queueCloudSync(true));tgApp()?.onEvent('deactivated',()=>queueCloudSync(false))}catch{}
+}
 $('start').onclick=()=>{if(!gameStorage.getItem('arni_guide'))showGuide(true);else start()};$('retry').onclick=start;$('sound').onclick=()=>{soundOn=!soundOn;gameStorage.setItem('arni_sound',soundOn?'on':'off');soundBtn.innerHTML=soundOn?SND_ON:SND_OFF;if(soundOn)tone(660,.08,'sine',.025)};
 let countdown=0;
 function pauseGame(){if(gameState!=='run'&&gameState!=='countdown')return;saveRunRecord();gameState='paused';$('backToMenu').hidden=true;$('countdown').classList.remove('show');$('resultHero').src='assets/arni_main.webp';$('result').style.display='flex';$('resultKicker').textContent='ПАУЗА';$('resultTitle').textContent='ЗАБЕГ ПРИОСТАНОВЛЕН';$('resultText').textContent='Нажми «Продолжить» — после отсчёта 3-2-1 забег продолжится.';$('retry').textContent='ПРОДОЛЖИТЬ';$('retry').onclick=resumeGame}
 function resumeGame(){if(gameState!=='paused')return;$('result').style.display='none';$('retry').textContent='ИГРАТЬ СНОВА';$('retry').onclick=start;gameState='countdown';countdown=performance.now()+3000;$('countdown').textContent='3';$('countdown').classList.add('show');tone(520,.06,'sine',.025)}
 $('pause').onclick=pauseGame;
 // Автопауза, если игрок свернул Telegram / переключил чат или вкладку
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseGame()});addEventListener('pagehide',pauseGame);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseGame();queueCloudSync(false)}else queueCloudSync(true)});addEventListener('pagehide',()=>{pauseGame();queueCloudSync(false)});
 addEventListener('keydown',e=>{if(e.key==='Escape'||e.key==='p'||e.key==='з'){if(gameState==='paused')resumeGame();else pauseGame();return}if(e.key==='ArrowLeft'||e.key==='a')move(-1);if(e.key==='ArrowRight'||e.key==='d')move(1);if(e.code==='Space'||e.key==='ArrowUp'||e.key==='w'){e.preventDefault();doJump()}if(e.key==='ArrowDown'||e.key==='s'||e.key==='Shift'){e.preventDefault();doSlide()}});
 // Управление свайпами по всему экрану: действие срабатывает сразу, как только палец сдвинулся достаточно (не нужно отпускать)
 let gesture=null;const pad=renderer.domElement;pad.style.touchAction='none';
