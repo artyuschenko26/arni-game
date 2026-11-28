@@ -1444,7 +1444,14 @@ function totalProgress(shards){
 }
 const cloudStore=(()=>{try{const w=tgApp();return telegramAccount&&w?.isVersionAtLeast?.('6.9')&&w.CloudStorage?w.CloudStorage:null}catch{return null}})();
 const cloudLocalKey='arni_cloud_cache_v1_'+telegramAccount;
-let cloudState=null,cloudBusy=false,cloudPending=false,cloudPullPending=false,cloudTimer=null,cloudReady=false,cloudUploaded='';
+let cloudState=null,cloudBusy=false,cloudPending=false,cloudPullPending=false,cloudTimer=null,cloudReady=false,cloudUploaded='',cloudStatus=cloudStore?'Ожидание синхронизации':telegramAccount?'Версия Telegram не поддерживает CloudStorage':'Нет авторизации Telegram',cloudLastSync=0;
+function showCloudStatus(message){
+ cloudStatus=message;
+ const el=$('cloudStatus');if(el)el.textContent=message;
+ const b=$('cloudSync');if(b)b.disabled=cloudBusy;
+ const record=$('cloudRecord');if(record)record.textContent=bestScore.toLocaleString('ru-RU');
+ const balance=$('cloudBalance');if(balance)balance.textContent=readMenuProfile().coins.toLocaleString('ru-RU');
+}
 function persistCloudCache(){if(cloudState)rawGameStorage.setItem(cloudLocalKey,JSON.stringify(cloudState))}
 function initCloudCache(){
  if(!telegramAccount)return;
@@ -1478,8 +1485,15 @@ function cloudCall(method,...args){
 async function syncCloud(pull){
  if(!cloudStore||!cloudState)return;
  if(cloudBusy){cloudPending=true;cloudPullPending=cloudPullPending||pull;return}
- cloudBusy=true;
+ cloudBusy=true;showCloudStatus('Синхронизация…');
  try{
+  // Upload this device's durable contribution before attempting to enumerate other devices.
+  const value=JSON.stringify(cloudState.shards[cloudState.id]);
+  if(value!==cloudUploaded){
+   if(value.length>4096)throw new Error('CloudStorage shard limit');
+   if(await cloudCall('setItem',cloudState.id,value)!==true)throw new Error('CloudStorage save not confirmed');
+   cloudUploaded=value;
+  }
   if(pull||!cloudReady){
    const keys=(await cloudCall('getKeys')).filter(k=>k.startsWith(CLOUD_PREFIX));
    for(let i=0;i<keys.length;i+=50){
@@ -1490,14 +1504,10 @@ async function syncCloud(pull){
    }
    cloudReady=true;persistCloudCache();applyCloudTotals();
   }
-  const value=JSON.stringify(cloudState.shards[cloudState.id]);
-  if(value!==cloudUploaded){
-   if(value.length>4096)throw new Error('CloudStorage shard limit');
-   if(await cloudCall('setItem',cloudState.id,value)!==true)throw new Error('CloudStorage save not confirmed');
-   cloudUploaded=value;
-  }
- }catch(e){console.warn('ARNI cloud sync:',e)}
- finally{cloudBusy=false;if(cloudPending){const next=cloudPullPending;cloudPending=false;cloudPullPending=false;queueCloudSync(next)}}
+  cloudLastSync=Date.now();
+  showCloudStatus('Сохранено в Telegram • '+new Date(cloudLastSync).toLocaleTimeString('ru-RU'));
+ }catch(e){console.warn('ARNI cloud sync:',e);showCloudStatus('Ошибка облака: '+String(e?.message||e).slice(0,120))}
+ finally{cloudBusy=false;showCloudStatus(cloudStatus);if(cloudPending){const next=cloudPullPending;cloudPending=false;cloudPullPending=false;queueCloudSync(next)}}
 }
 function queueCloudSync(pull=false){
  if(!cloudStore||!cloudState)return;
@@ -1508,7 +1518,7 @@ function queueCloudSync(pull=false){
 function noteCloudRecord(record){
  if(!cloudState)return;
  const shard=cloudState.shards[cloudState.id];
- if(record>shard.best){shard.best=record;persistCloudCache()}
+ if(record>shard.best){shard.best=record;persistCloudCache();queueCloudSync(false)}
 }
 function addCloudCoins(amount,lastBonus,previousBonus){
  if(!cloudState)return false;
@@ -1544,11 +1554,16 @@ function openMenuPage(page){
  const pages={
   shop:'<p>Монеты: <strong>'+readMenuProfile().coins.toLocaleString('ru-RU')+'</strong></p><p>Товары пока недоступны. Пополняй баланс монетами из забегов и ежедневным бонусом.</p>',
   settings:'<button id="menuSound" type="button"></button><button id="guideBtn" type="button" class="secondary">Как играть</button>',
-  ranking:'<p>'+(cloudStore?'Личный рекорд в Telegram':'Личный рекорд на этом устройстве')+'</p><p class="bigscore">'+bestScore.toLocaleString('ru-RU')+'</p>',
+  ranking:'<p>'+(cloudStore?'Личный рекорд в Telegram':'Личный рекорд на этом устройстве')+'</p><p id="cloudRecord" class="bigscore">'+bestScore.toLocaleString('ru-RU')+'</p><p>Монеты: <strong id="cloudBalance">'+readMenuProfile().coins.toLocaleString('ru-RU')+'</strong></p><p id="cloudStatus"></p><p>Сборка: SYNC-14</p>'+(cloudStore?'<button id="cloudSync" type="button">СИНХРОНИЗИРОВАТЬ</button>':''),
   achievements:'<ul><li>1 000 очков — '+(bestScore>=1000?'получено':bestScore+' / 1 000')+'</li><li>25 монет за забег — '+(bestCoins>=25?'получено':bestCoins+' / 25')+'</li></ul>',
   daily:claimed?'<p>Сегодняшний бонус уже получен. Следующий будет доступен завтра.</p>':'<p>Забери 50 монет за сегодня.</p><button id="claimDaily" type="button">ЗАБРАТЬ 50</button>'
  };
  body.innerHTML=pages[page];
+ if(page==='ranking'){
+  showCloudStatus(cloudStatus);
+  const syncButton=$('cloudSync');
+  if(syncButton){syncButton.onclick=()=>syncCloud(true);queueCloudSync(true)}
+ }
  if(page==='settings'){
   const updateSound=()=>{$('menuSound').textContent=soundOn?'Звук включён':'Звук выключен';$('menuSound').setAttribute('aria-pressed',String(soundOn))};
   updateSound();
